@@ -5,9 +5,11 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MainScene, type InteractionPayload } from './scenes/MainScene';
+import { Veilbreak3DEngine } from './three/Veilbreak3DEngine';
 import type { EncounterEnemySpec } from '../types';
 
 export class GameBridge {
+  private engine3D: Veilbreak3DEngine | null = null;
   private game: Phaser.Game | null = null;
   private mainScene: MainScene | null = null;
 
@@ -20,7 +22,22 @@ export class GameBridge {
   public onEncounterCompleted?: () => void;
 
   initialize(container: HTMLDivElement): void {
-    if (this.game) return; // already running
+    if (this.engine3D || this.game) return; // already running
+
+    try {
+      const engine = new Veilbreak3DEngine(container);
+      engine.onInteract = (payload) => this.onInteract?.(payload);
+      engine.onPlayerMove = (x, y) => this.onPlayerMove?.(x, y);
+      engine.onAbility = () => this.onAbility?.();
+      engine.onPlayerDamaged = (dmg, attacker) => this.onPlayerDamaged?.(dmg, attacker);
+      engine.onEnemyDefeated = (id, name, xp, remaining) =>
+        this.onEnemyDefeated?.(id, name, xp, remaining);
+      engine.onEncounterCompleted = () => this.onEncounterCompleted?.();
+      this.engine3D = engine;
+      return;
+    } catch (err) {
+      console.warn('[GameBridge] Three.js WebGL init failed, falling back to Phaser 2.5D:', err);
+    }
 
     const config: Phaser.Types.Core.GameConfig = {
       type: Phaser.AUTO,
@@ -73,6 +90,10 @@ export class GameBridge {
   }
 
   destroy(): void {
+    if (this.engine3D) {
+      this.engine3D.destroy();
+      this.engine3D = null;
+    }
     if (this.game) {
       this.game.destroy(true);
       this.game = null;
@@ -81,19 +102,22 @@ export class GameBridge {
   }
 
   spawnEncounter(specs: EncounterEnemySpec[]): void {
+    this.engine3D?.spawnEncounter(specs);
     this.mainScene?.spawnEncounter(specs);
   }
 
   clearEncounter(): void {
+    this.engine3D?.clearEncounter();
     this.mainScene?.clearEncounter();
   }
 
   activatePlayerGlow(color?: number): void {
+    this.engine3D?.activateGlow(color);
     this.mainScene?.activateGlow(color);
   }
 
   getPlayerPosition(): { x: number; y: number } | null {
-    return this.mainScene?.getPlayerPosition() ?? null;
+    return this.engine3D?.getPlayerPosition() ?? this.mainScene?.getPlayerPosition() ?? null;
   }
 }
 
