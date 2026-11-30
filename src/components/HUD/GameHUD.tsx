@@ -7,7 +7,7 @@ import {
   Skull, Star, Package, Cpu, Circle
 } from 'lucide-react';
 import styles from './GameHUD.module.css';
-import type { MissionObjective, PartyMember } from '../../types';
+import type { MissionObjective, PartyMember, RiftEncounterStatus } from '../../types';
 import type { InferenceStatus } from '../../services/ai/inferenceMonitor';
 
 interface GameHUDProps {
@@ -18,6 +18,8 @@ interface GameHUDProps {
   energy: number;
   maxEnergy: number;
   level: number;
+  xp: number;
+  encounterStatus: RiftEncounterStatus | null;
   playerPos: { x: number; y: number };
   inferenceStatus: InferenceStatus;
   objectives: MissionObjective[];
@@ -42,6 +44,8 @@ const GameHUD: React.FC<GameHUDProps> = ({
   energy,
   maxEnergy,
   level,
+  xp,
+  encounterStatus,
   playerPos,
   inferenceStatus,
   objectives,
@@ -85,17 +89,19 @@ const GameHUD: React.FC<GameHUDProps> = ({
           <div className={styles.portraitInner}>
             <div className={styles.portraitSilhouette}>
               <svg viewBox="0 0 60 80" width="60" height="80">
-                <ellipse cx="30" cy="22" rx="12" ry="13" fill="#c8956c"/>
-                <path d="M12 45 Q14 32 30 30 Q46 32 48 45 L48 80 L12 80Z" fill="#1a0a2e"/>
-                <path d="M15 45 Q18 38 30 36 Q42 38 45 45" fill="#7b2fff" opacity="0.5"/>
-                <rect x="10" y="38" width="6" height="22" rx="3" fill="#1a0a2e"/>
-                <rect x="44" y="38" width="6" height="22" rx="3" fill="#1a0a2e"/>
-                <line x1="46" y1="30" x2="46" y2="52" stroke="#888899" strokeWidth="2"/>
-                <rect x="43" y="27" width="6" height="3" rx="1" fill="#ccccdd"/>
-                <rect x="8" y="38" width="4" height="4" rx="1" fill="#888899" opacity="0.5"/>
-                <ellipse cx="26" cy="20" rx="2" ry="2.5" fill="#7b2fff" opacity="0.9"/>
-                <ellipse cx="34" cy="20" rx="2" ry="2.5" fill="#7b2fff" opacity="0.9"/>
-                <path d="M18 12 Q30 6 42 12 L42 18 Q30 10 18 18Z" fill="#1a0a0a"/>
+                {/* Anime Hunter Silhouette */}
+                <path d="M10 48 Q12 34 30 32 Q48 34 50 48 L52 80 L8 80Z" fill="#140b24" stroke="#dc143c" strokeWidth="1.2"/>
+                <path d="M26 33 L30 56 L34 33" fill="#9333ea" opacity="0.85"/>
+                {/* Neck & Chin */}
+                <polygon points="21,18 39,18 37,29 30,34 23,29" fill="#e5baa0"/>
+                {/* Spiky Silver-White Anime Hair */}
+                <polygon points="15,20 13,9 22,12 30,4 38,12 47,9 45,20 38,15 30,18 22,15" fill="#e2e8f0"/>
+                {/* Glowing Crimson Anime Eyes */}
+                <polygon points="22,21 27,22 26,24 22,23" fill="#dc143c"/>
+                <polygon points="38,21 33,22 34,24 38,23" fill="#dc143c"/>
+                {/* Katana behind shoulder */}
+                <line x1="47" y1="10" x2="49" y2="54" stroke="#cbd5e1" strokeWidth="2.4"/>
+                <rect x="44" y="25" width="7" height="2.5" rx="1" fill="#dc143c"/>
               </svg>
             </div>
             <div className={styles.levelBadge}>{level}</div>
@@ -105,7 +111,7 @@ const GameHUD: React.FC<GameHUDProps> = ({
         {/* Stats */}
         <div className={styles.statBlock}>
           <div className={styles.playerName}>{playerName}</div>
-          <div className={styles.playerClass}>{playerClass}</div>
+          <div className={styles.playerClass}>{playerClass} · {xp}/{level * 100} XP</div>
 
           <div className={styles.barGroup}>
             <div className={styles.barLabel}>
@@ -194,7 +200,13 @@ const GameHUD: React.FC<GameHUDProps> = ({
         <div className={styles.panelHeader}>
           <Skull size={12} />
           <span>Objectives</span>
-          <span className={styles.demoTag}>DEMO</span>
+          <span className={styles.demoTag}>
+            {encounterStatus?.active
+              ? `${encounterStatus.threatLevel.toUpperCase()} · ${encounterStatus.remainingEnemies}/${encounterStatus.totalEnemies}`
+              : encounterStatus?.completed
+                ? 'CLEARED'
+                : 'ACTIVE'}
+          </span>
         </div>
         {objectives.map((obj) => (
           <div key={obj.id} className={`${styles.objective} ${obj.completed ? styles.objectiveDone : ''} ${obj.primary ? styles.objectivePrimary : ''}`}>
@@ -261,7 +273,8 @@ const GameHUD: React.FC<GameHUDProps> = ({
 
       {/* ── Controls Reminder ───────────────────────────────────────────── */}
       <div className={styles.controlsHint}>
-        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>WASD</kbd>/<kbd>Arrows</kbd> Move</span>
+        <span><kbd>Space</kbd>/<kbd>Click</kbd> Attack</span>
         <span><kbd>Shift</kbd> Sprint</span>
         <span><kbd>E</kbd> Interact</span>
         <span><kbd>Q</kbd> Ability</span>

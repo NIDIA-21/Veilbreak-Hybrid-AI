@@ -3,6 +3,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { gameBridge } from '../game/GameBridge';
+import { buildEncounterFromDecision } from '../game/config';
 import GameHUD from '../components/HUD/GameHUD';
 import InteractionPanel from '../components/UI/InteractionPanel';
 import NotificationToast from '../components/UI/NotificationToast';
@@ -15,6 +16,7 @@ import type {
   Notification,
   PartyMember,
   PlayerAction,
+  RiftEncounterStatus,
 } from '../types';
 import type { InferenceStatus } from '../services/ai/inferenceMonitor';
 import { inferenceMonitor } from '../services/ai/inferenceMonitor';
@@ -51,8 +53,11 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
   const [gmError, setGmError] = useState<AIServiceError | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [inferenceStatus, setInferenceStatus] = useState<InferenceStatus>(inferenceMonitor.getStatus());
-  const [health] = useState(92);
+  const [health, setHealth] = useState(120);
   const [energy, setEnergy] = useState(75);
+  const [xp, setXp] = useState(0);
+  const [level, setLevel] = useState(1);
+  const [encounterStatus, setEncounterStatus] = useState<RiftEncounterStatus | null>(null);
   const [playerPos, setPlayerPos] = useState({ x: 512, y: 480 });
   const [objectives, setObjectives] = useState<MissionObjective[]>(DEMO_OBJECTIVES);
   const notifIdRef = useRef(0);
@@ -60,11 +65,15 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
   const companionInFlightRef = useRef(false);
   const recentActionsRef = useRef<PlayerAction[]>([]);
   const playerPosRef = useRef(playerPos);
+  const healthRef = useRef(health);
   const energyRef = useRef(energy);
+  const levelRef = useRef(level);
   const objectivesRef = useRef(objectives);
 
   playerPosRef.current = playerPos;
+  healthRef.current = health;
   energyRef.current = energy;
+  levelRef.current = level;
   objectivesRef.current = objectives;
 
   // ─── Notifications helper ────────────────────────────────────────────────────
@@ -122,12 +131,12 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
           name: 'HUNTER-01',
           class: 'Void Striker',
           stats: {
-            health,
+            health: healthRef.current,
             maxHealth: 120,
             energy: energyRef.current,
             maxEnergy: 100,
-            level: 1,
-            xp: 0,
+            level: levelRef.current,
+            xp,
           },
           position: playerPosRef.current,
           abilities: [],
@@ -151,17 +160,38 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
         if (result.ok) {
           setGmDecision(result.decision);
           setGmError(null);
+
+          const enemies = buildEncounterFromDecision(result.decision);
+          gameBridge.spawnEncounter(enemies);
+          setEncounterStatus({
+            active: true,
+            title: result.decision.title,
+            threatLevel: result.decision.threatLevel,
+            totalEnemies: enemies.length,
+            remainingEnemies: enemies.length,
+            completed: false,
+          });
+
           addNotification({
             title: result.decision.title,
-            message: result.decision.narrative,
+            message: `${result.decision.narrative} (${enemies.length} Rift hostiles manifested!)`,
             type: result.decision.threatLevel === 'crimson' ? 'danger' : 'info',
             duration: 7000,
           });
-          setObjectives((prev) =>
-            prev.map((o) =>
-              o.id === 'obj-1' ? { ...o, text: result.decision.objectiveUpdate, primary: true } : o
-            )
-          );
+          setObjectives((prev) => {
+            const withoutOldEncounter = prev.filter((o) => o.id !== 'obj-encounter');
+            return [
+              {
+                id: 'obj-encounter',
+                text: `${result.decision.objectiveUpdate} (${enemies.length}/${enemies.length} hostiles left)`,
+                completed: false,
+                primary: true,
+              },
+              ...withoutOldEncounter.map((o) =>
+                o.id === 'obj-1' ? { ...o, completed: true, primary: false } : { ...o, primary: false }
+              ),
+            ];
+          });
         } else {
           setGmDecision(null);
           setGmError(result.error);
@@ -231,6 +261,93 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
         });
     };
 
+    gameBridge.onPlayerDamaged = (damage, attackerName) => {
+      setHealth((prev) => {
+        const next = Math.max(0, prev - damage);
+        if (next === 0) {
+          gameBridge.clearEncounter();
+          setEncounterStatus(null);
+          addNotification({
+            title: 'Hunter Overwhelmed',
+            message: `Fallen to ${attackerName}. Restored at Ashveil Sanctuary.`,
+            type: 'danger',
+            duration: 5000,
+          });
+          return 120;
+        }
+        return next;
+      });
+    };
+
+    gameBridge.onEnemyDefeated = (_enemyId, enemyName, xpReward, remaining) => {
+      setXp((prevXp) => {
+        const total = prevXp + xpReward;
+        const needed = levelRef.current * 100;
+        if (total >= needed) {
+          setLevel((lvl) => lvl + 1);
+          addNotification({
+            title: 'Level Up!',
+            message: `Reached Hunter Level ${levelRef.current + 1}.`,
+            type: 'success',
+            duration: 4000,
+          });
+          return total - needed;
+        }
+        return total;
+      });
+
+      setEncounterStatus((prev) =>
+        prev ? { ...prev, remainingEnemies: remaining } : null
+      );
+
+      setObjectives((prev) =>
+        prev.map((o) =>
+          o.id === 'obj-encounter'
+            ? {
+                ...o,
+                text: o.text.replace(/\(\d+\/\d+ hostiles left\)/, `(${remaining}/${o.text.match(/\/(\d+) hostiles left/)?.[1] ?? remaining} hostiles left)`),
+              }
+            : o
+        )
+      );
+
+      addNotification({
+        title: `${enemyName} Defeated`,
+        message: `+${xpReward} XP · ${remaining} hostile${remaining === 1 ? '' : 's'} remaining`,
+        type: 'info',
+        duration: 2400,
+      });
+    };
+
+    gameBridge.onEncounterCompleted = () => {
+      const bonusXp = 50;
+      setXp((prevXp) => {
+        const total = prevXp + bonusXp;
+        const needed = levelRef.current * 100;
+        if (total >= needed) {
+          setLevel((lvl) => lvl + 1);
+          return total - needed;
+        }
+        return total;
+      });
+      setEncounterStatus((prev) =>
+        prev ? { ...prev, active: false, remainingEnemies: 0, completed: true } : null
+      );
+      setObjectives((prev) =>
+        prev.map((o) =>
+          o.id === 'obj-encounter'
+            ? { ...o, text: 'Rift Encounter Cleared!', completed: true, primary: false }
+            : o
+        )
+      );
+      addNotification({
+        title: 'Victory — Rift Stabilized',
+        message: `All Rift hostiles defeated! Earned +${bonusXp} bonus XP.`,
+        type: 'success',
+        duration: 6000,
+      });
+    };
+
     gameBridge.initialize(containerRef.current);
 
     const unsub = inferenceMonitor.subscribe(setInferenceStatus);
@@ -238,7 +355,7 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
     const welcomeTimer = window.setTimeout(() => {
       addNotification({
         title: 'VEILBREAK — World Loaded',
-        message: 'Use WASD to move · E to interact · Q for ability · Shift to sprint',
+        message: 'WASD / Arrows to move · Space / Click to attack · E to interact · Q for ability',
         type: 'info',
         duration: 6000,
       });
@@ -265,7 +382,9 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
         maxHealth={120}
         energy={energy}
         maxEnergy={100}
-        level={1}
+        level={level}
+        xp={xp}
+        encounterStatus={encounterStatus}
         playerPos={playerPos}
         inferenceStatus={inferenceStatus}
         objectives={objectives}

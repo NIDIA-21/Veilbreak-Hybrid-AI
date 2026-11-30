@@ -4,6 +4,7 @@
 
 import Phaser from 'phaser';
 import { WORLD_CONFIG, TILE, PLAYER_CONFIG, INTERACTABLES } from '../config';
+import type { EncounterEnemySpec, EnemyArchetype } from '../../types';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -12,9 +13,31 @@ interface Keys {
   A: Phaser.Input.Keyboard.Key;
   S: Phaser.Input.Keyboard.Key;
   D: Phaser.Input.Keyboard.Key;
+  UP: Phaser.Input.Keyboard.Key;
+  DOWN: Phaser.Input.Keyboard.Key;
+  LEFT: Phaser.Input.Keyboard.Key;
+  RIGHT: Phaser.Input.Keyboard.Key;
   E: Phaser.Input.Keyboard.Key;
   Q: Phaser.Input.Keyboard.Key;
+  SPACE: Phaser.Input.Keyboard.Key;
   SHIFT: Phaser.Input.Keyboard.Key;
+}
+
+interface EnemyEntity {
+  spec: EncounterEnemySpec;
+  hp: number;
+  container: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Graphics;
+  shadow: Phaser.GameObjects.Ellipse;
+  hpFill: Phaser.GameObjects.Rectangle;
+  hpBg: Phaser.GameObjects.Rectangle;
+  nameText: Phaser.GameObjects.Text;
+  state: 'idle' | 'chase' | 'attack';
+  lastAttackTime: number;
+  hitFlashUntil: number;
+  knockbackVx: number;
+  knockbackVy: number;
+  bobPhase: number;
 }
 
 interface InteractableEntry {
@@ -63,10 +86,19 @@ export class MainScene extends Phaser.Scene {
   private interactables: InteractableEntry[] = [];
   private nearbyInteractable: InteractableEntry | null = null;
 
-  // Interaction callbacks (set by React via GameBridge)
+  // Interaction & combat callbacks (set by React via GameBridge)
   public onInteract?: (payload: InteractionPayload) => void;
   public onPlayerMove?: (x: number, y: number) => void;
   public onAbility?: () => void;
+  public onPlayerDamaged?: (damage: number, attackerName: string) => void;
+  public onEnemyDefeated?: (enemyId: string, enemyName: string, xpReward: number, remaining: number) => void;
+  public onEncounterCompleted?: () => void;
+
+  // Combat & Encounter state
+  private enemies: EnemyEntity[] = [];
+  private lastAttackTime = 0;
+  private attackSwingUntil = 0;
+  private altarCrystal?: Phaser.GameObjects.Graphics;
 
   // Visual
   private particles!: Phaser.GameObjects.Group;
@@ -222,66 +254,101 @@ export class MainScene extends Phaser.Scene {
   private drawBuilding(g: Phaser.GameObjects.Graphics, w: number, h: number, type: string): void {
     const hw = w / 2;
     const hh = h / 2;
+    const roofH = Math.round(h * 0.42);
+    const wallTop = -hh + roofH;
 
     const colorMap: Record<string, number> = {
-      inn: 0x2d2016,
-      forge: 0x1a1a1a,
-      temple: 0x1a1030,
-      tower: 0x0d1a1a,
-      house: 0x1a1612,
+      inn: 0x2a1f18,
+      forge: 0x1c191d,
+      temple: 0x18102e,
+      tower: 0x101c24,
+      house: 0x1e1915,
+    };
+
+    const roofMap: Record<string, number> = {
+      inn: 0x4b2416,
+      forge: 0x2c1c20,
+      temple: 0x2a1650,
+      tower: 0x142c38,
+      house: 0x38261a,
     };
 
     const accentMap: Record<string, number> = {
-      inn: 0x8b4513,
-      forge: 0xff4500,
-      temple: 0x7b2fff,
-      tower: 0x00ced1,
-      house: 0x654321,
+      inn: 0xd97706,
+      forge: 0xf97316,
+      temple: 0x9333ea,
+      tower: 0x06b6d4,
+      house: 0xa16207,
     };
 
     const baseColor = colorMap[type] ?? 0x1a1a1a;
+    const roofColor = roofMap[type] ?? 0x2a2a35;
     const accentColor = accentMap[type] ?? 0x888888;
 
-    // Walls
-    g.fillStyle(baseColor, 1);
-    g.fillRect(-hw, -hh, w, h);
+    // 3D-style right-side depth face (extruded side wall)
+    g.fillStyle(0x090a10, 0.85);
+    g.fillPoints([
+      new Phaser.Geom.Point(hw, wallTop),
+      new Phaser.Geom.Point(hw + 14, wallTop - 10),
+      new Phaser.Geom.Point(hw + 14, hh - 10),
+      new Phaser.Geom.Point(hw, hh),
+    ], true);
 
-    // Stone texture
+    // Front wall face
+    g.fillStyle(baseColor, 1);
+    g.fillRect(-hw, wallTop, w, h - roofH);
+
+    // Subtle masonry lines on front wall
     g.fillStyle(0xffffff, 0.03);
-    for (let row = 0; row < 5; row++) {
+    for (let row = 0; row < 4; row++) {
       for (let col = 0; col < 4; col++) {
         const offset = row % 2 === 0 ? 0 : w / 8;
-        g.fillRect(-hw + col * (w / 4) + offset, -hh + row * (h / 5) + 2, w / 4 - 4, h / 5 - 4);
+        g.fillRect(-hw + col * (w / 4) + offset, wallTop + row * ((h - roofH) / 4) + 2, w / 4 - 4, (h - roofH) / 4 - 4);
       }
     }
 
-    // Roof (simple triangle-ish top)
-    g.fillStyle(accentColor, 0.15);
-    g.fillRect(-hw, -hh, w, h * 0.3);
+    // 3D-style pitched roof (trapezoid front slope + side overhang)
+    g.fillStyle(roofColor, 1);
+    g.fillPoints([
+      new Phaser.Geom.Point(-hw - 6, wallTop + 2),
+      new Phaser.Geom.Point(-hw + 18, -hh - 8),
+      new Phaser.Geom.Point(hw - 12, -hh - 8),
+      new Phaser.Geom.Point(hw + 6, wallTop + 2),
+    ], true);
 
-    // Accent border
-    g.lineStyle(2, accentColor, 0.5);
-    g.strokeRect(-hw, -hh, w, h);
+    // Roof side slope for 3D depth
+    g.fillStyle(0x0b0c14, 0.7);
+    g.fillPoints([
+      new Phaser.Geom.Point(hw - 12, -hh - 8),
+      new Phaser.Geom.Point(hw + 14, wallTop - 10),
+      new Phaser.Geom.Point(hw + 6, wallTop + 2),
+    ], true);
 
-    // Windows
-    g.fillStyle(accentColor, 0.3);
-    g.fillRect(-hw + 15, -hh + 30, 20, 20);
-    g.fillRect(hw - 35, -hh + 30, 20, 20);
+    // Roof ridge highlight
+    g.lineStyle(2, accentColor, 0.7);
+    g.lineBetween(-hw + 18, -hh - 8, hw - 12, -hh - 8);
+    g.lineStyle(2, accentColor, 0.45);
+    g.strokeRect(-hw, wallTop, w, h - roofH);
+
+    // Glowing anime-style gothic windows
+    const winY = wallTop + 18;
+    g.fillStyle(accentColor, 0.45);
+    g.fillRect(-hw + 18, winY, 18, 22);
+    g.fillRect(hw - 36, winY, 18, 22);
+    g.lineStyle(1, accentColor, 0.85);
+    g.strokeRect(-hw + 18, winY, 18, 22);
+    g.strokeRect(hw - 36, winY, 18, 22);
 
     // Door
-    g.fillStyle(0x000000, 0.6);
-    g.fillRect(-10, hh - 30, 20, 30);
-    g.lineStyle(1, accentColor, 0.4);
-    g.strokeRect(-10, hh - 30, 20, 30);
+    g.fillStyle(0x05060a, 0.85);
+    g.fillRect(-12, hh - 34, 24, 34);
+    g.lineStyle(1.5, accentColor, 0.65);
+    g.strokeRect(-12, hh - 34, 24, 34);
 
-    // Glow emanating from building
-    if (type === 'temple') {
-      g.fillStyle(0x7b2fff, 0.05);
-      g.fillRect(-hw, -hh, w, h);
-    }
-    if (type === 'forge') {
-      g.fillStyle(0xff4500, 0.05);
-      g.fillRect(-hw, -hh, w, h);
+    // Ambient aura
+    if (type === 'temple' || type === 'forge') {
+      g.fillStyle(accentColor, 0.06);
+      g.fillRect(-hw, wallTop, w, h - roofH);
     }
   }
 
@@ -388,11 +455,44 @@ export class MainScene extends Phaser.Scene {
     this.interactables.push({ obj: c, data, indicator });
     this.worldGroup.add(c);
 
-    // Animate the altar glow
+    // Animate the altar glow & floating 3D crystal
     if (data.type === 'altar') {
+      const crystal = this.add.graphics();
+      crystal.fillStyle(0xdc143c, 0.9);
+      crystal.fillPoints([
+        new Phaser.Geom.Point(0, -48),
+        new Phaser.Geom.Point(9, -34),
+        new Phaser.Geom.Point(0, -20),
+        new Phaser.Geom.Point(-9, -34),
+      ], true);
+      crystal.fillStyle(0xa855f7, 0.7);
+      crystal.fillPoints([
+        new Phaser.Geom.Point(0, -48),
+        new Phaser.Geom.Point(9, -34),
+        new Phaser.Geom.Point(0, -20),
+      ], true);
+      crystal.lineStyle(1.5, 0xf3e8ff, 0.85);
+      crystal.strokePoints([
+        new Phaser.Geom.Point(0, -48),
+        new Phaser.Geom.Point(9, -34),
+        new Phaser.Geom.Point(0, -20),
+        new Phaser.Geom.Point(-9, -34),
+      ], true);
+      c.add(crystal);
+      this.altarCrystal = crystal;
+
+      this.tweens.add({
+        targets: crystal,
+        y: -8,
+        duration: 1400,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+
       this.tweens.add({
         targets: g,
-        alpha: 0.6,
+        alpha: 0.72,
         duration: 1200,
         yoyo: true,
         repeat: -1,
@@ -408,39 +508,41 @@ export class MainScene extends Phaser.Scene {
   }
 
   private drawRiftAltar(g: Phaser.GameObjects.Graphics): void {
-    // Base platform
-    g.fillStyle(0x1a0a2e, 1);
-    g.fillRect(-28, -8, 56, 16);
-    g.lineStyle(2, 0x7b2fff, 0.6);
-    g.strokeRect(-28, -8, 56, 16);
+    // 3D stepped obsidian base platform (isometric perspective)
+    g.fillStyle(0x160928, 1);
+    g.fillPoints([
+      new Phaser.Geom.Point(-34, 0),
+      new Phaser.Geom.Point(0, -12),
+      new Phaser.Geom.Point(34, 0),
+      new Phaser.Geom.Point(0, 12),
+    ], true);
+    g.lineStyle(2, 0x7b2fff, 0.75);
+    g.strokePoints([
+      new Phaser.Geom.Point(-34, 0),
+      new Phaser.Geom.Point(0, -12),
+      new Phaser.Geom.Point(34, 0),
+      new Phaser.Geom.Point(0, 12),
+    ], true);
 
-    // Central stone
-    g.fillStyle(0x0d0520, 1);
-    g.fillRect(-16, -32, 32, 32);
-    g.lineStyle(2, 0xdc143c, 0.5);
-    g.strokeRect(-16, -32, 32, 32);
+    // Pedestal extrusion
+    g.fillStyle(0x0b0518, 1);
+    g.fillRect(-16, -26, 32, 26);
+    g.fillStyle(0x1e0f3a, 0.9);
+    g.fillRect(0, -26, 16, 26); // 3D side shading
+    g.lineStyle(1.5, 0xdc143c, 0.65);
+    g.strokeRect(-16, -26, 32, 26);
 
     // Rune carvings
-    g.lineStyle(1, 0x7b2fff, 0.7);
-    g.strokeRect(-10, -26, 20, 20);
+    g.lineStyle(1, 0xa855f7, 0.85);
+    g.strokeRect(-10, -21, 20, 16);
 
-    // Energy core
-    g.fillStyle(0xdc143c, 0.8);
-    g.fillCircle(0, -20, 6);
-    g.fillStyle(0xa855f7, 0.4);
-    g.fillCircle(0, -20, 10);
-
-    // Orbiting rings (static art)
-    g.lineStyle(1, 0x7b2fff, 0.3);
-    g.strokeCircle(0, -20, 18);
-    g.lineStyle(1, 0xdc143c, 0.2);
-    g.strokeCircle(0, -20, 24);
-
-    // Ground glow
-    g.fillStyle(0x7b2fff, 0.06);
-    g.fillEllipse(0, 2, 80, 20);
-    g.fillStyle(0xdc143c, 0.04);
-    g.fillEllipse(0, 2, 60, 14);
+    // Ground energy rings
+    g.lineStyle(1.5, 0x7b2fff, 0.35);
+    g.strokeEllipse(0, 2, 78, 24);
+    g.lineStyle(1, 0xdc143c, 0.25);
+    g.strokeEllipse(0, 2, 96, 30);
+    g.fillStyle(0x7b2fff, 0.08);
+    g.fillEllipse(0, 2, 86, 26);
   }
 
   // ─── Player ───────────────────────────────────────────────────────────────────
@@ -481,88 +583,142 @@ export class MainScene extends Phaser.Scene {
     const g = this.playerBody;
     g.clear();
 
-    // Body shadow
-    g.fillStyle(0x000000, 0.3);
-    g.fillEllipse(1, 2, 18, 8);
-
-    // Cloak / coat based on direction
-    const cloakColor = 0x1a0a2e;
-    const bodyColor = 0x0d0a1a;
-    const accentColor = 0x7b2fff;
-    const skinColor = 0xc8956c;
+    const isSwinging = this.time.now < this.attackSwingUntil;
+    const cloakColor = 0x140b24;
+    const coatTrim = 0xdc143c;
+    const accentColor = 0x9333ea;
+    const hairColor = 0xe2e8f0; // stylized silver-white anime hair
+    const skinColor = 0xe5baa0;
 
     if (direction === 'down' || direction === 'up') {
-      // Legs (simple)
-      const legOff = this.isMoving ? Math.sin(this.walkCycle * 0.3) * 3 : 0;
-      g.fillStyle(0x1a1030, 1);
-      g.fillRect(-5, 10, 8, 10 + legOff);
-      g.fillRect(1, 10, 8, 10 - legOff);
+      const legOff = this.isMoving ? Math.sin(this.walkCycle * 0.35) * 3.5 : 0;
 
-      // Coat body
+      // Boots / legs
+      g.fillStyle(0x0b0814, 1);
+      g.fillRect(-5, 9, 4, 11 + legOff);
+      g.fillRect(1, 9, 4, 11 - legOff);
+
+      // Flowing anime trench coat tails
       g.fillStyle(cloakColor, 1);
-      g.fillRoundedRect(-8, -8, 16, 20, 3);
+      g.fillPoints([
+        new Phaser.Geom.Point(-9, -7),
+        new Phaser.Geom.Point(9, -7),
+        new Phaser.Geom.Point(12, 14),
+        new Phaser.Geom.Point(-12, 14),
+      ], true);
+      g.lineStyle(1, coatTrim, 0.85);
+      g.strokePoints([
+        new Phaser.Geom.Point(-9, -7),
+        new Phaser.Geom.Point(9, -7),
+        new Phaser.Geom.Point(12, 14),
+        new Phaser.Geom.Point(-12, 14),
+      ], true);
 
-      // Inner body
-      g.fillStyle(bodyColor, 1);
-      g.fillRoundedRect(-5, -6, 10, 14, 2);
+      // High anime collar & chest tie/crest
+      g.fillStyle(0x090612, 1);
+      g.fillRect(-6, -8, 12, 16);
+      g.fillStyle(accentColor, 0.9);
+      g.fillRect(-1.5, -7, 3, 12);
 
-      // Accent stripe
-      g.fillStyle(accentColor, 0.5);
-      g.fillRect(-2, -6, 4, 14);
+      // Anime head (pointed chin silhouette)
+      g.fillStyle(skinColor, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-7, -18),
+        new Phaser.Geom.Point(7, -18),
+        new Phaser.Geom.Point(6, -11),
+        new Phaser.Geom.Point(0, -8),
+        new Phaser.Geom.Point(-6, -11),
+      ], true);
+
+      // Spiky anime hair
+      g.fillStyle(hairColor, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-10, -15),
+        new Phaser.Geom.Point(-11, -22),
+        new Phaser.Geom.Point(-5, -24),
+        new Phaser.Geom.Point(0, -27),
+        new Phaser.Geom.Point(6, -24),
+        new Phaser.Geom.Point(11, -22),
+        new Phaser.Geom.Point(10, -15),
+        new Phaser.Geom.Point(5, -18),
+        new Phaser.Geom.Point(0, -16),
+        new Phaser.Geom.Point(-5, -18),
+      ], true);
+
+      // Glowing anime eyes
+      if (direction === 'down') {
+        g.fillStyle(0xdc143c, 1);
+        g.fillRect(-4.5, -15, 3, 2.5);
+        g.fillRect(1.5, -15, 3, 2.5);
+        g.fillStyle(0xfef08a, 0.9);
+        g.fillRect(-3.5, -15, 1, 1);
+        g.fillRect(2.5, -15, 1, 1);
+      }
+
+      // Katana (swings forward on attack)
+      if (isSwinging) {
+        g.lineStyle(3, 0xe2e8f0, 1);
+        g.lineBetween(6, -2, 22, -16);
+        g.lineStyle(1.5, 0xdc143c, 0.9);
+        g.lineBetween(7, -1, 21, -15);
+      } else {
+        g.fillStyle(0xcbd5e1, 1);
+        g.fillRect(10, -14, 2.5, 22);
+        g.fillStyle(coatTrim, 1);
+        g.fillRect(8, -15, 6, 2.5);
+      }
+    } else {
+      const isLeft = direction === 'left';
+      const flip = isLeft ? -1 : 1;
+      const legOff = this.isMoving ? Math.sin(this.walkCycle * 0.35) * 4 : 0;
+
+      // Boots
+      g.fillStyle(0x0b0814, 1);
+      g.fillRect(flip * -4, 9, 4, 11 + legOff);
+      g.fillRect(flip * 1, 9, 4, 11 - legOff);
+
+      // Flowing anime coat trail
+      g.fillStyle(cloakColor, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-flip * 5, -7),
+        new Phaser.Geom.Point(flip * 7, -7),
+        new Phaser.Geom.Point(flip * 6, 13),
+        new Phaser.Geom.Point(-flip * 15, 14),
+      ], true);
+      g.lineStyle(1, coatTrim, 0.8);
+      g.lineBetween(-flip * 5, -7, -flip * 15, 14);
 
       // Head
       g.fillStyle(skinColor, 1);
-      g.fillCircle(0, -14, 8);
+      g.fillPoints([
+        new Phaser.Geom.Point(-flip * 5, -18),
+        new Phaser.Geom.Point(flip * 7, -17),
+        new Phaser.Geom.Point(flip * 5, -9),
+        new Phaser.Geom.Point(-flip * 4, -10),
+      ], true);
 
-      // Hair
-      g.fillStyle(0x1a0a0a, 1);
-      if (direction === 'down') {
-        g.fillRect(-8, -20, 16, 10);
-        g.fillTriangle(-8, -14, -12, -8, -8, -8);
-        g.fillTriangle(8, -14, 12, -8, 8, -8);
+      // Spiky side hair
+      g.fillStyle(hairColor, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-flip * 9, -15),
+        new Phaser.Geom.Point(-flip * 11, -23),
+        new Phaser.Geom.Point(0, -26),
+        new Phaser.Geom.Point(flip * 8, -21),
+        new Phaser.Geom.Point(flip * 3, -17),
+      ], true);
+
+      // Single glowing anime eye
+      g.fillStyle(0xdc143c, 1);
+      g.fillRect(flip * 2, -15, 3.5, 2.5);
+
+      // Katana
+      if (isSwinging) {
+        g.lineStyle(3, 0xf8fafc, 1);
+        g.lineBetween(flip * 5, -2, flip * 24, -10);
       } else {
-        g.fillRect(-8, -22, 16, 8);
+        g.lineStyle(2.5, 0xcbd5e1, 1);
+        g.lineBetween(flip * 4, 2, -flip * 12, -10);
       }
-
-      // Eyes
-      if (direction === 'down') {
-        g.fillStyle(0x7b2fff, 0.9);
-        g.fillRect(-4, -15, 3, 3);
-        g.fillRect(1, -15, 3, 3);
-      }
-
-      // Weapon (sword) on side
-      g.fillStyle(0x888899, 1);
-      g.fillRect(10, -12, 2, 20);
-      g.fillStyle(0xccccdd, 1);
-      g.fillRect(8, -14, 6, 3);
-
-    } else {
-      // Side view
-      const isLeft = direction === 'left';
-      const flip = isLeft ? -1 : 1;
-
-      const legOff = this.isMoving ? Math.sin(this.walkCycle * 0.3) * 4 : 0;
-      g.fillStyle(0x1a1030, 1);
-      g.fillRect(flip * -4, 10, 6, 10 + legOff);
-      g.fillRect(flip * 2, 10, 6, 10 - legOff);
-
-      g.fillStyle(cloakColor, 1);
-      g.fillRoundedRect(-7, -8, 14, 20, 3);
-
-      g.fillStyle(skinColor, 1);
-      g.fillCircle(flip * 2, -14, 7);
-
-      g.fillStyle(0x1a0a0a, 1);
-      g.fillRect(-6, -20, 12, 8);
-
-      // Eye (single side)
-      g.fillStyle(0x7b2fff, 0.9);
-      g.fillRect(flip * 2, -16, 3, 3);
-
-      // Cloak trail
-      g.fillStyle(0x120820, 1);
-      g.fillTriangle(-flip * 6, 0, -flip * 6, 20, -flip * 16, 12);
     }
   }
 
@@ -578,8 +734,13 @@ export class MainScene extends Phaser.Scene {
       A: Phaser.Input.Keyboard.KeyCodes.A,
       S: Phaser.Input.Keyboard.KeyCodes.S,
       D: Phaser.Input.Keyboard.KeyCodes.D,
+      UP: Phaser.Input.Keyboard.KeyCodes.UP,
+      DOWN: Phaser.Input.Keyboard.KeyCodes.DOWN,
+      LEFT: Phaser.Input.Keyboard.KeyCodes.LEFT,
+      RIGHT: Phaser.Input.Keyboard.KeyCodes.RIGHT,
       E: Phaser.Input.Keyboard.KeyCodes.E,
       Q: Phaser.Input.Keyboard.KeyCodes.Q,
+      SPACE: Phaser.Input.Keyboard.KeyCodes.SPACE,
       SHIFT: Phaser.Input.Keyboard.KeyCodes.SHIFT,
     }) as Keys;
 
@@ -590,13 +751,22 @@ export class MainScene extends Phaser.Scene {
       }
     });
 
-    // Q — ability
+    // Q — ability (Tactical Companion / Veil Strike — preserved)
     this.input.keyboard.on('keydown-Q', () => {
       this.triggerAbility();
     });
 
-    // Right-click = interact, double right-click = ability
+    // SPACE — melee attack
+    this.input.keyboard.on('keydown-SPACE', () => {
+      this.triggerAttack();
+    });
+
+    // Left-click = attack, Right-click = interact, double right-click = ability
     this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+      if (ptr.leftButtonDown()) {
+        this.triggerAttack();
+        return;
+      }
       if (ptr.rightButtonDown()) {
         const now = this.time.now;
         if (now - this.lastRightClickTime < 350) {
@@ -695,6 +865,10 @@ export class MainScene extends Phaser.Scene {
   private sortDepth(): void {
     this.player.setDepth(this.player.y);
     this.playerShadow.setDepth(this.player.y - 1);
+    for (const enemy of this.enemies) {
+      enemy.container.setDepth(enemy.container.y);
+      enemy.shadow.setDepth(enemy.container.y - 1);
+    }
   }
 
   // ─── Update Loop ──────────────────────────────────────────────────────────────
@@ -702,6 +876,7 @@ export class MainScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     this.handleMovement(delta);
     this.checkInteractables();
+    this.updateEnemies(time, delta);
     this.updateWalkAnimation(delta);
     this.ambientTimer += delta;
   }
@@ -715,10 +890,10 @@ export class MainScene extends Phaser.Scene {
 
     this.isSprinting = this.keys.SHIFT?.isDown ?? false;
 
-    if (this.keys.W?.isDown) { dy = -1; this.facing = 'up'; }
-    if (this.keys.S?.isDown) { dy = 1; this.facing = 'down'; }
-    if (this.keys.A?.isDown) { dx = -1; this.facing = 'left'; }
-    if (this.keys.D?.isDown) { dx = 1; this.facing = 'right'; }
+    if (this.keys.W?.isDown || this.keys.UP?.isDown) { dy = -1; this.facing = 'up'; }
+    if (this.keys.S?.isDown || this.keys.DOWN?.isDown) { dy = 1; this.facing = 'down'; }
+    if (this.keys.A?.isDown || this.keys.LEFT?.isDown) { dx = -1; this.facing = 'left'; }
+    if (this.keys.D?.isDown || this.keys.RIGHT?.isDown) { dx = 1; this.facing = 'right'; }
 
     // Normalise diagonal
     if (dx !== 0 && dy !== 0) {
@@ -871,7 +1046,404 @@ export class MainScene extends Phaser.Scene {
     if (this.onAbility) this.onAbility();
   }
 
+  // ─── Player Combat ────────────────────────────────────────────────────────────
+
+  private triggerAttack(): void {
+    const now = this.time.now;
+    if (now - this.lastAttackTime < PLAYER_CONFIG.attackCooldownMs) return;
+    this.lastAttackTime = now;
+    this.attackSwingUntil = now + 180;
+    this.drawPlayerSprite(this.facing);
+
+    const dirVec =
+      this.facing === 'up'
+        ? { x: 0, y: -1 }
+        : this.facing === 'down'
+          ? { x: 0, y: 1 }
+          : this.facing === 'left'
+            ? { x: -1, y: 0 }
+            : { x: 1, y: 0 };
+
+    const slashX = this.player.x + dirVec.x * 28;
+    const slashY = this.player.y + dirVec.y * 28;
+
+    // Anime-style crimson/violet katana slash arc
+    const slash = this.add.graphics();
+    slash.setPosition(slashX, slashY);
+    slash.setDepth(1001);
+    const baseAngle = Math.atan2(dirVec.y, dirVec.x);
+    slash.lineStyle(5, 0xf8fafc, 0.95);
+    slash.beginPath();
+    slash.arc(0, 0, 32, baseAngle - 1.1, baseAngle + 1.1, false);
+    slash.strokePath();
+    slash.lineStyle(9, 0xdc143c, 0.45);
+    slash.beginPath();
+    slash.arc(0, 0, 30, baseAngle - 1.0, baseAngle + 1.0, false);
+    slash.strokePath();
+
+    this.tweens.add({
+      targets: slash,
+      scaleX: 1.25,
+      scaleY: 1.25,
+      alpha: 0,
+      duration: 190,
+      ease: 'Cubic.easeOut',
+      onComplete: () => slash.destroy(),
+    });
+
+    // Hit detection against active enemies (once per swing)
+    const hitCenterX = this.player.x + dirVec.x * 24;
+    const hitCenterY = this.player.y + dirVec.y * 24;
+    const targetsToHit = [...this.enemies];
+
+    for (const enemy of targetsToHit) {
+      const dist = Phaser.Math.Distance.Between(
+        hitCenterX,
+        hitCenterY,
+        enemy.container.x,
+        enemy.container.y
+      );
+      if (dist <= PLAYER_CONFIG.attackRange) {
+        this.damageEnemy(enemy, PLAYER_CONFIG.attackDamage, dirVec.x, dirVec.y);
+      }
+    }
+  }
+
+  private damageEnemy(
+    enemy: EnemyEntity,
+    amount: number,
+    pushX: number,
+    pushY: number
+  ): void {
+    enemy.hp = Math.max(0, enemy.hp - amount);
+    enemy.hitFlashUntil = this.time.now + 150;
+    enemy.knockbackVx = pushX * 160;
+    enemy.knockbackVy = pushY * 160;
+
+    // Update HP bar
+    const pct = Math.max(0, enemy.hp / enemy.spec.maxHp);
+    enemy.hpFill.setDisplaySize(Math.max(1, 34 * pct), 4);
+
+    // Floating damage number
+    this.showFloatingText(enemy.container.x, enemy.container.y - 28, `-${amount}`, '#f43f5e');
+    this.cameras.main.shake(90, 0.0025);
+
+    // Hit sparks
+    for (let i = 0; i < 4; i++) {
+      this.spawnParticle(enemy.container.x, enemy.container.y - 8);
+    }
+
+    if (enemy.hp <= 0) {
+      this.defeatEnemy(enemy);
+    }
+  }
+
+  private defeatEnemy(enemy: EnemyEntity): void {
+    const ex = enemy.container.x;
+    const ey = enemy.container.y;
+
+    this.enemies = this.enemies.filter((e) => e !== enemy);
+
+    // Defeat burst particles
+    for (let i = 0; i < 8; i++) {
+      this.spawnParticle(ex, ey);
+    }
+    this.showFloatingText(ex, ey - 36, `+${enemy.spec.xpReward} XP`, '#c084fc');
+
+    enemy.shadow.destroy();
+    this.tweens.add({
+      targets: enemy.container,
+      alpha: 0,
+      scaleX: 1.35,
+      scaleY: 0.4,
+      duration: 240,
+      ease: 'Power2',
+      onComplete: () => enemy.container.destroy(),
+    });
+
+    const remaining = this.enemies.length;
+    this.onEnemyDefeated?.(enemy.spec.id, enemy.spec.name, enemy.spec.xpReward, remaining);
+
+    if (remaining === 0) {
+      this.onEncounterCompleted?.();
+    }
+  }
+
+  private showFloatingText(x: number, y: number, text: string, color: string): void {
+    const label = this.add.text(x, y, text, {
+      fontFamily: 'monospace',
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color,
+      stroke: '#000000',
+      strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(1200);
+
+    this.tweens.add({
+      targets: label,
+      y: y - 26,
+      alpha: 0,
+      duration: 650,
+      ease: 'Cubic.easeOut',
+      onComplete: () => label.destroy(),
+    });
+  }
+
+  // ─── Enemy AI & Rendering ─────────────────────────────────────────────────────
+
+  private updateEnemies(time: number, delta: number): void {
+    const dt = delta / 1000;
+    const detectRadius = 260;
+    const attackRadius = 42;
+
+    for (const enemy of this.enemies) {
+      enemy.bobPhase += delta * 0.005;
+
+      // Apply knockback decay
+      if (Math.abs(enemy.knockbackVx) > 2 || Math.abs(enemy.knockbackVy) > 2) {
+        const kx = enemy.container.x + enemy.knockbackVx * dt;
+        const ky = enemy.container.y + enemy.knockbackVy * dt;
+        if (!this.isBlocked(kx, ky, 10)) {
+          enemy.container.x = kx;
+          enemy.container.y = ky;
+        }
+        enemy.knockbackVx *= 0.8;
+        enemy.knockbackVy *= 0.8;
+      }
+
+      const dist = Phaser.Math.Distance.Between(
+        enemy.container.x,
+        enemy.container.y,
+        this.player.x,
+        this.player.y
+      );
+
+      if (dist <= attackRadius) {
+        enemy.state = 'attack';
+        if (time - enemy.lastAttackTime >= enemy.spec.attackCooldownMs) {
+          enemy.lastAttackTime = time;
+          this.performEnemyAttack(enemy);
+        }
+      } else if (dist <= detectRadius) {
+        enemy.state = 'chase';
+        const angle = Phaser.Math.Angle.Between(
+          enemy.container.x,
+          enemy.container.y,
+          this.player.x,
+          this.player.y
+        );
+        const stepX = Math.cos(angle) * enemy.spec.speed * dt;
+        const stepY = Math.sin(angle) * enemy.spec.speed * dt;
+        const nx = enemy.container.x + stepX;
+        const ny = enemy.container.y + stepY;
+
+        if (!this.isBlocked(nx, ny, 10)) {
+          enemy.container.x = nx;
+          enemy.container.y = ny;
+        } else if (!this.isBlocked(nx, enemy.container.y, 10)) {
+          enemy.container.x = nx;
+        } else if (!this.isBlocked(enemy.container.x, ny, 10)) {
+          enemy.container.y = ny;
+        }
+      } else {
+        enemy.state = 'idle';
+      }
+
+      enemy.shadow.setPosition(enemy.container.x, enemy.container.y + 13);
+      this.drawEnemySprite(
+        enemy.body,
+        enemy.spec.archetype,
+        time < enemy.hitFlashUntil,
+        Math.sin(enemy.bobPhase) * 2
+      );
+    }
+  }
+
+  private performEnemyAttack(enemy: EnemyEntity): void {
+    // Telegraph lunge
+    const angle = Phaser.Math.Angle.Between(
+      enemy.container.x,
+      enemy.container.y,
+      this.player.x,
+      this.player.y
+    );
+    this.tweens.add({
+      targets: enemy.container,
+      x: enemy.container.x + Math.cos(angle) * 10,
+      y: enemy.container.y + Math.sin(angle) * 10,
+      duration: 90,
+      yoyo: true,
+    });
+
+    this.showFloatingText(this.player.x, this.player.y - 26, `-${enemy.spec.attackDamage}`, '#fb923c');
+    this.activateGlow(0xdc143c);
+    this.cameras.main.shake(110, 0.003);
+    this.onPlayerDamaged?.(enemy.spec.attackDamage, enemy.spec.name);
+  }
+
+  private drawEnemySprite(
+    g: Phaser.GameObjects.Graphics,
+    archetype: EnemyArchetype,
+    isHit: boolean,
+    bobY: number
+  ): void {
+    g.clear();
+    const primary = isHit
+      ? 0xffffff
+      : archetype === 'warden'
+        ? 0x1e1b2e
+        : archetype === 'shade'
+          ? 0x1a0826
+          : 0x161622;
+    const accent = isHit
+      ? 0xfef08a
+      : archetype === 'warden'
+        ? 0x9333ea
+        : archetype === 'shade'
+          ? 0xdc143c
+          : 0xf43f5e;
+
+    if (archetype === 'warden') {
+      // Towering anime-style armored Rift Knight
+      g.fillStyle(primary, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-12, -16 + bobY),
+        new Phaser.Geom.Point(12, -16 + bobY),
+        new Phaser.Geom.Point(9, 12),
+        new Phaser.Geom.Point(-9, 12),
+      ], true);
+      g.lineStyle(1.5, accent, 0.9);
+      g.strokeRect(-10, -14 + bobY, 20, 22);
+      // Horned anime helm
+      g.fillStyle(0x090710, 1);
+      g.fillTriangle(-10, -16 + bobY, -14, -27 + bobY, -4, -18 + bobY);
+      g.fillTriangle(10, -16 + bobY, 14, -27 + bobY, 4, -18 + bobY);
+      // Glowing core & visor
+      g.fillStyle(accent, 1);
+      g.fillRect(-5, -18 + bobY, 10, 3);
+      g.fillCircle(0, -4 + bobY, 4);
+      // Halberd blade
+      g.lineStyle(2, 0xcbd5e1, 1);
+      g.lineBetween(13, -22 + bobY, 13, 12);
+    } else if (archetype === 'shade') {
+      // Cloaked anime Rift Wraith with floating rune halo
+      g.lineStyle(1.5, accent, 0.7);
+      g.strokeCircle(0, -10 + bobY, 15);
+      g.fillStyle(primary, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(0, -24 + bobY),
+        new Phaser.Geom.Point(12, 12 + bobY * 0.4),
+        new Phaser.Geom.Point(0, 6 + bobY * 0.4),
+        new Phaser.Geom.Point(-12, 12 + bobY * 0.4),
+      ], true);
+      // Glowing crimson anime eyes
+      g.fillStyle(accent, 1);
+      g.fillRect(-4, -14 + bobY, 3, 2.5);
+      g.fillRect(1, -14 + bobY, 3, 2.5);
+    } else {
+      // Sleek cyber-anime Rift Stalker
+      g.fillStyle(primary, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(-10, -12 + bobY),
+        new Phaser.Geom.Point(10, -12 + bobY),
+        new Phaser.Geom.Point(13, 4),
+        new Phaser.Geom.Point(0, 12),
+        new Phaser.Geom.Point(-13, 4),
+      ], true);
+      g.lineStyle(1.5, accent, 0.85);
+      g.lineBetween(-13, 2, -18, -10 + bobY);
+      g.lineBetween(13, 2, 18, -10 + bobY);
+      // Visor eyes
+      g.fillStyle(accent, 1);
+      g.fillRect(-5, -10 + bobY, 10, 3);
+    }
+  }
+
+  private isBlocked(x: number, y: number, halfSize: number): boolean {
+    const rect = new Phaser.Geom.Rectangle(x - halfSize, y - halfSize, halfSize * 2, halfSize * 2);
+    for (const col of this.colliders) {
+      if (Phaser.Geom.Intersects.RectangleToRectangle(rect, col)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ─── Public API (called by GameBridge) ────────────────────────────────────────
+
+  public spawnEncounter(specs: EncounterEnemySpec[]): void {
+    this.clearEncounter();
+
+    const altar = INTERACTABLES[0];
+    const total = specs.length;
+
+    specs.forEach((spec, index) => {
+      // Distribute around Rift Altar while avoiding player & colliders
+      let spawnX = altar.x;
+      let spawnY = altar.y + 110;
+
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const angle = (Math.PI * 2 * index) / Math.max(1, total) + attempt * 0.45;
+        const radius = 100 + (attempt % 3) * 24;
+        const cx = Phaser.Math.Clamp(altar.x + Math.cos(angle) * radius, 64, WORLD_CONFIG.worldW - 64);
+        const cy = Phaser.Math.Clamp(altar.y + Math.sin(angle) * radius, 64, WORLD_CONFIG.worldH - 64);
+        const distToPlayer = Phaser.Math.Distance.Between(cx, cy, this.player.x, this.player.y);
+
+        if (distToPlayer >= 85 && !this.isBlocked(cx, cy, 12)) {
+          spawnX = cx;
+          spawnY = cy;
+          break;
+        }
+      }
+
+      const shadow = this.add.ellipse(spawnX, spawnY + 13, 24, 9, 0x000000, 0.5);
+      const container = this.add.container(spawnX, spawnY);
+      const body = this.add.graphics();
+      this.drawEnemySprite(body, spec.archetype, false, 0);
+
+      const hpBg = this.add.rectangle(0, -32, 36, 5, 0x090a10, 0.9).setStrokeStyle(1, 0x334155, 0.8);
+      const hpFill = this.add.rectangle(-17, -32, 34, 4, 0xdc143c, 1).setOrigin(0, 0.5);
+      const nameText = this.add.text(0, -42, spec.name, {
+        fontFamily: 'serif',
+        fontSize: '9px',
+        color: '#fda4af',
+        stroke: '#000000',
+        strokeThickness: 2,
+      }).setOrigin(0.5);
+
+      container.add([body, hpBg, hpFill, nameText]);
+      container.setDepth(spawnY);
+
+      // Spawn portal flash
+      this.spawnParticle(spawnX, spawnY);
+      this.spawnParticle(spawnX, spawnY);
+
+      this.enemies.push({
+        spec,
+        hp: spec.maxHp,
+        container,
+        body,
+        shadow,
+        hpFill,
+        hpBg,
+        nameText,
+        state: 'idle',
+        lastAttackTime: 0,
+        hitFlashUntil: 0,
+        knockbackVx: 0,
+        knockbackVy: 0,
+        bobPhase: index * 1.1,
+      });
+    });
+  }
+
+  public clearEncounter(): void {
+    for (const enemy of this.enemies) {
+      enemy.shadow.destroy();
+      enemy.container.destroy();
+    }
+    this.enemies = [];
+  }
 
   public getPlayerPosition(): { x: number; y: number } {
     return { x: this.player.x, y: this.player.y };

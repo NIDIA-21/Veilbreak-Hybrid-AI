@@ -5,7 +5,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MainScene, type InteractionPayload } from './scenes/MainScene';
-import { WORLD_CONFIG } from './config';
+import type { EncounterEnemySpec } from '../types';
 
 export class GameBridge {
   private game: Phaser.Game | null = null;
@@ -15,6 +15,9 @@ export class GameBridge {
   public onInteract?: (payload: InteractionPayload) => void;
   public onPlayerMove?: (x: number, y: number) => void;
   public onAbility?: () => void;
+  public onPlayerDamaged?: (damage: number, attackerName: string) => void;
+  public onEnemyDefeated?: (enemyId: string, enemyName: string, xpReward: number, remaining: number) => void;
+  public onEncounterCompleted?: () => void;
 
   initialize(container: HTMLDivElement): void {
     if (this.game) return; // already running
@@ -63,6 +66,10 @@ export class GameBridge {
     scene.onInteract = (payload) => this.onInteract?.(payload);
     scene.onPlayerMove = (x, y) => this.onPlayerMove?.(x, y);
     scene.onAbility = () => this.onAbility?.();
+    scene.onPlayerDamaged = (dmg, attacker) => this.onPlayerDamaged?.(dmg, attacker);
+    scene.onEnemyDefeated = (id, name, xp, remaining) =>
+      this.onEnemyDefeated?.(id, name, xp, remaining);
+    scene.onEncounterCompleted = () => this.onEncounterCompleted?.();
   }
 
   destroy(): void {
@@ -71,6 +78,14 @@ export class GameBridge {
       this.game = null;
       this.mainScene = null;
     }
+  }
+
+  spawnEncounter(specs: EncounterEnemySpec[]): void {
+    this.mainScene?.spawnEncounter(specs);
+  }
+
+  clearEncounter(): void {
+    this.mainScene?.clearEncounter();
   }
 
   activatePlayerGlow(color?: number): void {

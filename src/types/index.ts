@@ -163,6 +163,30 @@ export interface InteractableObject {
   interactionData: Record<string, unknown>;
 }
 
+// ─── AI Rift Encounters ───────────────────────────────────────────────────────
+
+export type EnemyArchetype = 'stalker' | 'warden' | 'shade';
+
+export interface EncounterEnemySpec {
+  id: string;
+  name: string;
+  archetype: EnemyArchetype;
+  maxHp: number;
+  speed: number;
+  attackDamage: number;
+  attackCooldownMs: number;
+  xpReward: number;
+}
+
+export interface RiftEncounterStatus {
+  active: boolean;
+  title: string;
+  threatLevel: GameMasterDecision['threatLevel'];
+  totalEnemies: number;
+  remainingEnemies: number;
+  completed: boolean;
+}
+
 // ─── Multiplayer ──────────────────────────────────────────────────────────────
 
 export interface GameRoom {
