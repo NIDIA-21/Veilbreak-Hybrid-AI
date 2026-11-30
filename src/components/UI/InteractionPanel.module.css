@@ -1,0 +1,305 @@
+/* src/components/UI/InteractionPanel.module.css */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+  backdrop-filter: blur(4px);
+  animation: fade-in-up 0.25s ease;
+}
+
+.panel {
+  width: min(640px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: rgba(6,8,16,0.97);
+  border: 1px solid rgba(123,47,255,0.5);
+  border-radius: 8px;
+  box-shadow: 0 0 60px rgba(123,47,255,0.2), 0 20px 60px rgba(0,0,0,0.8);
+  animation: fade-in-up 0.3s ease;
+}
+
+/* ─── Header ──────────────────────────────────────────────────────────────── */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: rgba(123,47,255,0.08);
+  border-bottom: 1px solid rgba(123,47,255,0.2);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.headerIcon { color: var(--color-violet-bright); }
+
+.objectType {
+  font-size: 0.6rem;
+  letter-spacing: 0.2em;
+  color: var(--color-crimson-bright);
+  font-family: var(--font-display);
+}
+
+.objectName {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: white;
+  letter-spacing: 0.08em;
+}
+
+.closeBtn {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.closeBtn:hover { color: white; background: rgba(255,255,255,0.08); }
+
+/* ─── Rift Line ───────────────────────────────────────────────────────────── */
+.riftLine {
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #7b2fff 30%, #dc143c 70%, transparent);
+}
+
+/* ─── Description ─────────────────────────────────────────────────────────── */
+.description {
+  padding: 20px;
+}
+
+.description p {
+  font-size: 0.88rem;
+  line-height: 1.8;
+  color: var(--color-text-secondary);
+}
+
+/* ─── AI Game Master Block ────────────────────────────────────────────────── */
+.aiBlock {
+  margin: 0 20px 16px;
+  padding: 14px;
+  background: rgba(123,47,255,0.08);
+  border: 1px solid rgba(123,47,255,0.35);
+  border-left: 3px solid var(--color-violet-bright);
+  border-radius: 4px;
+}
+
+.aiHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.aiHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  color: var(--color-violet-bright);
+  font-family: var(--font-display);
+}
+
+.aiIcon { color: var(--color-violet-bright); }
+
+.aiBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiBadge {
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: rgba(123,47,255,0.2);
+  border: 1px solid rgba(123,47,255,0.4);
+  color: #e9d5ff;
+  font-family: var(--font-display);
+}
+
+.aiBadgeDanger {
+  background: rgba(220,20,60,0.2);
+  border-color: rgba(220,20,60,0.45);
+  color: #fecdd3;
+}
+
+.aiLoading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 0.84rem;
+  color: #e9d5ff;
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+  color: var(--color-violet-bright);
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.aiContent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aiTitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  color: white;
+  letter-spacing: 0.05em;
+}
+
+.aiNarrative {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.7;
+  color: var(--color-text-primary);
+}
+
+.aiMetaGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(123,47,255,0.2);
+}
+
+.aiMetaItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiMetaLabel {
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  color: var(--color-violet-bright);
+  font-family: var(--font-display);
+}
+
+.aiMetaValue {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.aiError {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #fecdd3;
+}
+
+.aiErrorTitle {
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--color-crimson-bright);
+}
+
+.aiErrorMessage {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.aiErrorDetails {
+  margin: 0;
+  padding: 8px;
+  background: rgba(0,0,0,0.4);
+  border-radius: 4px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ─── Lore Block ──────────────────────────────────────────────────────────── */
+.loreBlock {
+  margin: 0 20px 20px;
+  padding: 14px;
+  background: rgba(220,20,60,0.05);
+  border: 1px solid rgba(220,20,60,0.2);
+  border-radius: 4px;
+  border-left: 3px solid var(--color-crimson);
+}
+
+.loreHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.6rem;
+  letter-spacing: 0.15em;
+  color: var(--color-crimson-bright);
+  font-family: var(--font-display);
+  margin-bottom: 10px;
+}
+
+.loreIcon { color: var(--color-crimson-bright); }
+
+.loreText {
+  font-family: 'Courier New', monospace;
+  font-size: 0.75rem;
+  line-height: 1.7;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ─── Footer ──────────────────────────────────────────────────────────────── */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  background: rgba(0,0,0,0.3);
+}
+
+.footerNote {
+  font-size: 0.65rem;
+  color: var(--color-text-muted);
+}
+
+.examineBtn {
+  padding: 8px 20px;
+  background: linear-gradient(135deg, #5b21b6, #7b2fff);
+  border: 1px solid rgba(123,47,255,0.5);
+  border-radius: 4px;
+  color: white;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.examineBtn:hover {
+  background: linear-gradient(135deg, #6d28d9, #9333ea);
+  box-shadow: 0 4px 15px rgba(123,47,255,0.4);
+}
