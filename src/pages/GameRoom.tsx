@@ -128,7 +128,7 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
         },
         player: {
           id: 'player-1',
-          name: 'HUNTER-01',
+          name: 'KAEL VOSS',
           class: 'Void Striker',
           stats: {
             health: healthRef.current,
@@ -376,8 +376,8 @@ const GameRoom: React.FC<GameRoomProps> = ({ onExit }) => {
 
       {/* React HUD overlay */}
       <GameHUD
-        playerName="HUNTER-01"
-        playerClass="Void Striker"
+        playerName="KAEL VOSS"
+        playerClass="Veil Assassin"
         health={health}
         maxHealth={120}
         energy={energy}

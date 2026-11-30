@@ -89,19 +89,46 @@ const GameHUD: React.FC<GameHUDProps> = ({
           <div className={styles.portraitInner}>
             <div className={styles.portraitSilhouette}>
               <svg viewBox="0 0 60 80" width="60" height="80">
-                {/* Anime Hunter Silhouette */}
-                <path d="M10 48 Q12 34 30 32 Q48 34 50 48 L52 80 L8 80Z" fill="#140b24" stroke="#dc143c" strokeWidth="1.2"/>
-                <path d="M26 33 L30 56 L34 33" fill="#9333ea" opacity="0.85"/>
-                {/* Neck & Chin */}
-                <polygon points="21,18 39,18 37,29 30,34 23,29" fill="#e5baa0"/>
-                {/* Spiky Silver-White Anime Hair */}
-                <polygon points="15,20 13,9 22,12 30,4 38,12 47,9 45,20 38,15 30,18 22,15" fill="#e2e8f0"/>
-                {/* Glowing Crimson Anime Eyes */}
-                <polygon points="22,21 27,22 26,24 22,23" fill="#dc143c"/>
-                <polygon points="38,21 33,22 34,24 38,23" fill="#dc143c"/>
-                {/* Katana behind shoulder */}
-                <line x1="47" y1="10" x2="49" y2="54" stroke="#cbd5e1" strokeWidth="2.4"/>
-                <rect x="44" y="25" width="7" height="2.5" rx="1" fill="#dc143c"/>
+                {/* KAEL VOSS — Dark Suit Katana Assassin portrait */}
+                {/* Body — slim black suit */}
+                <path d="M12 80 L14 46 Q17 40 22 38 L38 38 Q43 40 46 46 L48 80Z" fill="#0d0d14" stroke="#7b2fff" strokeWidth="0.8"/>
+                {/* White shirt visible at collar */}
+                <rect x="26" y="37" width="8" height="12" rx="1" fill="#dde6f0" opacity="0.9"/>
+                {/* Black slim tie */}
+                <polygon points="29,38 31,38 30.5,50 29.5,50" fill="#0a0a0a"/>
+                {/* Left lapel */}
+                <polygon points="22,38 29,37 27,46 20,48" fill="#0d0d14" stroke="#333" strokeWidth="0.4"/>
+                {/* Right lapel */}
+                <polygon points="38,38 31,37 33,46 40,48" fill="#0d0d14" stroke="#333" strokeWidth="0.4"/>
+                {/* Veil Arm (left) — violet-chrome */}
+                <rect x="8" y="38" width="6" height="22" rx="3" fill="#2a1055" stroke="#7b2fff" strokeWidth="0.7"/>
+                <line x1="11" y1="44" x2="11" y2="58" stroke="#b16fff" strokeWidth="1.0" opacity="0.7"/>
+                {/* Normal arm (right) */}
+                <rect x="46" y="38" width="6" height="20" rx="3" fill="#0d0d14"/>
+                {/* Neck */}
+                <rect x="26" y="30" width="8" height="9" rx="2" fill="#d4a98a"/>
+                {/* Face — angular */}
+                <polygon points="20,14 40,14 38,30 30,34 22,30" fill="#d4a98a"/>
+                {/* Angular jaw / sharp chin */}
+                <polygon points="23,28 37,28 30,36" fill="#c49878"/>
+                {/* Crimson eyes — narrow/sharp */}
+                <rect x="22" y="20" width="7" height="2.5" rx="0.5" fill="#ff2222"/>
+                <rect x="31" y="20" width="7" height="2.5" rx="0.5" fill="#ff2222"/>
+                {/* Eye glow */}
+                <rect x="22" y="20" width="7" height="2.5" rx="0.5" fill="#ff0000" opacity="0.4"/>
+                <rect x="31" y="20" width="7" height="2.5" rx="0.5" fill="#ff0000" opacity="0.4"/>
+                {/* Thin lips */}
+                <line x1="26" y1="27.5" x2="34" y2="27.5" stroke="#8b2f2f" strokeWidth="1.2"/>
+                {/* Hair — slicked back, blue-black with dramatic widow's peak */}
+                <path d="M20,14 Q18,8 22,5 L30,3 L38,5 Q42,8 40,14 L38,13 Q35,9 30,10 Q25,9 22,13Z" fill="#0f0f18"/>
+                {/* Widow's peak centre point */}
+                <polygon points="29,14 30,10 31,14" fill="#0f0f18"/>
+                {/* Side sweeps */}
+                <path d="M20,14 Q16,16 15,20 Q18,18 22,16Z" fill="#0f0f18"/>
+                <path d="M40,14 Q44,16 45,20 Q42,18 38,16Z" fill="#0f0f18"/>
+                {/* Katana — worn at left hip, diagonal */}
+                <line x1="6" y1="52" x2="22" y2="66" stroke="#d0e8ff" strokeWidth="1.8"/>
+                <rect x="13" y="54" width="6" height="2" rx="0.5" fill="#1a0a2e" transform="rotate(40 16 55)"/>
               </svg>
             </div>
             <div className={styles.levelBadge}>{level}</div>

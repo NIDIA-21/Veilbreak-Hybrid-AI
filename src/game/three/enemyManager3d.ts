@@ -46,98 +46,270 @@ function createNameLabelSprite(text: string): THREE.Sprite {
 function buildEnemyBody(archetype: EnemyArchetype): THREE.Group {
   const g = new THREE.Group();
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: archetype === 'warden' ? 0x1b162e : archetype === 'shade' ? 0x140822 : 0x151520,
-    roughness: 0.55,
-    metalness: 0.4,
-  });
-  const glowColor =
-    archetype === 'warden' ? 0x9333ea : archetype === 'shade' ? 0xdc143c : 0xf43f5e;
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: glowColor,
-    emissive: glowColor,
-    emissiveIntensity: 1.7,
-    roughness: 0.2,
-  });
+  // ── Shared material factory ────────────────────────────────────────────────
+  const mk = (hex: number, rough = 0.55, metal = 0.35) =>
+    new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal });
+  const mkE = (hex: number, emHex: number, intensity = 1.8) =>
+    new THREE.MeshStandardMaterial({
+      color: hex, emissive: emHex, emissiveIntensity: intensity, roughness: 0.2, metalness: 0.3,
+    });
 
   if (archetype === 'warden') {
-    // Towering horned Rift Knight
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, 0.65), bodyMat);
-    torso.position.y = 1.35;
-    torso.castShadow = true;
-    g.add(torso);
+    // ── "VEIL WARDEN" — Massive pale-skinned void knight in torn military coat ──
+    // Inspired by: tall imposing humanoid in a long dark coat with exposed bone/sinew
+    const coatMat  = mk(0x0e0e18, 0.6, 0.15);
+    const boneMat  = mk(0xd4c8a8, 0.65, 0.05);
+    const voidGlow = mkE(0x1a0033, 0x9933ff, 2.2);
 
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), glowMat);
-    core.position.set(0, 1.45, 0.34);
-    g.add(core);
-
-    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), bodyMat);
-    helm.position.y = 2.3;
-    helm.castShadow = true;
-    g.add(helm);
-
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.08), glowMat);
-    visor.position.set(0, 2.32, 0.28);
-    g.add(visor);
-
+    // Legs — long in torn coat-tails
     for (const sx of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 5), bodyMat);
-      horn.position.set(sx * 0.28, 2.72, 0);
-      horn.rotation.z = -sx * 0.35;
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.65, 7), coatMat);
+      thigh.position.set(sx * 0.19, 0.46, 0); thigh.castShadow = true; g.add(thigh);
+      const shin  = new THREE.Mesh(new THREE.CylinderGeometry(0.1,  0.08, 0.6,  7), coatMat);
+      shin.position.set(sx * 0.19, -0.1, 0); shin.castShadow = true; g.add(shin);
+      const boot  = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.14, 0.34), mk(0x0a0a0a));
+      boot.position.set(sx * 0.19, -0.44, 0.06); boot.castShadow = true; g.add(boot);
+    }
+
+    // Waist & chest — broad military coat
+    const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.4, 8), coatMat);
+    waist.position.y = 0.9; waist.castShadow = true; g.add(waist);
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.28, 0.72, 8), coatMat);
+    chest.position.y = 1.42; chest.scale.set(1.1, 1, 0.8); chest.castShadow = true; g.add(chest);
+
+    // Exposed ribcage — bone-white ribs protruding through torn coat
+    for (let r = 0; r < 4; r++) {
+      for (const sx of [-1, 1]) {
+        const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.018, 0.42, 5), boneMat);
+        rib.position.set(sx * 0.1, 1.55 - r * 0.12, 0.2);
+        rib.rotation.z = sx * (0.9 + r * 0.08);
+        rib.rotation.x = -0.3;
+        g.add(rib);
+      }
+    }
+
+    // Void core (pulsing glowing heart)
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), voidGlow);
+    core.position.set(0, 1.42, 0.22); g.add(core);
+
+    // Arms — massive with bone-spur gauntlets
+    for (const sx of [-1, 1]) {
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.2, 7, 6), coatMat);
+      shoulder.position.set(sx * 0.6, 1.72, 0); shoulder.castShadow = true; g.add(shoulder);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.52, 7), coatMat);
+      upper.position.set(sx * 0.6, 1.3, 0); upper.castShadow = true; g.add(upper);
+      const fore  = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.46, 7), boneMat);
+      fore.position.set(sx * 0.6, 0.9, 0); fore.castShadow = true; g.add(fore);
+      // Bone-spur knuckles
+      for (let s = 0; s < 3; s++) {
+        const spur = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.18, 4), boneMat);
+        spur.position.set(sx * 0.6 + (s - 1) * 0.04 * sx, 0.65, 0.06 + s * 0.04);
+        spur.rotation.x = -0.6;
+        g.add(spur);
+      }
+    }
+
+    // Head — skull-like, stretched upward, pale bone with gaping jaw
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.52, 0.48), boneMat);
+    skull.position.y = 2.1; skull.castShadow = true; g.add(skull);
+    // Hollow eye sockets
+    for (const ex of [-0.14, 0.14]) {
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), mk(0x050508));
+      socket.position.set(ex, 2.14, 0.22); socket.scale.z = 0.6; g.add(socket);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), voidGlow);
+      pupil.position.set(ex, 2.14, 0.24); g.add(pupil);
+    }
+    // Stretched jaw
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.38), boneMat);
+    jaw.position.set(0, 1.86, 0.04); jaw.rotation.x = -0.3; g.add(jaw);
+    // Crown horns — curved back
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.72, 5), boneMat);
+      horn.position.set(sx * 0.22, 2.56, -0.08);
+      horn.rotation.z = -sx * 0.5;
+      horn.rotation.x = -0.25;
       g.add(horn);
     }
+    const centreHorn = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.5, 5), boneMat);
+    centreHorn.position.set(0, 2.6, 0); g.add(centreHorn);
 
-    // Halberd
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), bodyMat);
-    pole.position.set(0.68, 1.4, 0.2);
-    g.add(pole);
-    const axe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 0.35), glowMat);
-    axe.position.set(0.68, 2.5, 0.32);
-    g.add(axe);
+    // Void scythe — massive dark blade
+    const poleG = new THREE.Group();
+    poleG.position.set(0.75, 0.6, 0.2); poleG.rotation.z = -0.15;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 2.9, 6), coatMat);
+    poleG.add(pole);
+    const scythe = new THREE.Mesh(new THREE.ConeGeometry(0.09, 1.1, 4), voidGlow);
+    scythe.position.y = 1.8; scythe.rotation.z = -Math.PI * 0.42; poleG.add(scythe);
+    g.add(poleG);
+
   } else if (archetype === 'shade') {
-    // Floating cloaked Rift Wraith
-    const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.0, 7), bodyMat);
-    cloak.position.y = 1.3;
-    cloak.castShadow = true;
-    g.add(cloak);
+    // ── "RIFT SHADE" — Contorted white-haired wraith with exposed sinew/spine ──
+    // Inspired by: pale emaciated figure with wild white hair, long limbs, crimson eyes
+    const fleshMat  = mk(0xd0bfa8, 0.72, 0.0);
+    const sinewMat  = mk(0xb38a6e, 0.8,  0.0);
+    const hairMat   = mk(0xf0f0ff, 0.6,  0.0);
+    const crimsonG  = mkE(0x2a0000, 0xdc143c, 2.4);
 
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), bodyMat);
-    hood.position.y = 2.2;
-    g.add(hood);
-
-    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.05), glowMat);
-    eyeL.position.set(-0.1, 2.22, 0.28);
-    g.add(eyeL);
-    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.05), glowMat);
-    eyeR.position.set(0.1, 2.22, 0.28);
-    g.add(eyeR);
-
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.045, 6, 20), glowMat);
-    halo.rotation.x = Math.PI / 2;
-    halo.position.y = 1.6;
-    g.add(halo);
-  } else {
-    // Cyber-anime Rift Stalker
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 1.15), bodyMat);
-    body.position.y = 0.85;
-    body.castShadow = true;
-    g.add(body);
-
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.52), bodyMat);
-    head.position.set(0, 1.32, 0.45);
-    head.castShadow = true;
-    g.add(head);
-
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.08), glowMat);
-    visor.position.set(0, 1.34, 0.7);
-    g.add(visor);
-
+    // Bare emaciated legs — unnaturally long
     for (const sx of [-1, 1]) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.78, 0.22), glowMat);
-      blade.position.set(sx * 0.48, 1.15, 0.1);
-      blade.rotation.x = 0.35;
-      g.add(blade);
+      const femur = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.065, 0.76, 6), fleshMat);
+      femur.position.set(sx * 0.16, 0.56, 0); g.add(femur);
+      const tib   = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.72, 6), fleshMat);
+      tib.position.set(sx * 0.16, -0.14, 0); g.add(tib);
+      const foot  = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.26), fleshMat);
+      foot.position.set(sx * 0.16, -0.52, 0.06); g.add(foot);
+      // Claw toes
+      for (let t = 0; t < 3; t++) {
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.1, 4), mk(0x1a0000));
+        claw.position.set(sx * 0.16 + (t-1)*0.04, -0.58, 0.18);
+        claw.rotation.x = -0.5;
+        g.add(claw);
+      }
     }
+
+    // Spine — exposed vertebrae
+    for (let v = 0; v < 7; v++) {
+      const vert = new THREE.Mesh(new THREE.BoxGeometry(0.1 - v*0.008, 0.07, 0.1 - v*0.006), sinewMat);
+      vert.position.set(0, 0.95 + v * 0.14, -0.12);
+      g.add(vert);
+    }
+
+    // Torso — gaunt, caved chest
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.72, 0.38), fleshMat);
+    torso.position.y = 1.35; torso.castShadow = true; g.add(torso);
+    // Prominent sternum ridge
+    const stern = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.6, 0.06), sinewMat);
+    stern.position.set(0, 1.36, 0.19); g.add(stern);
+
+    // Arms — spindly, long, claw-tipped
+    for (const sx of [-1, 1]) {
+      const up = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.56, 6), fleshMat);
+      up.position.set(sx * 0.38, 1.44, 0); g.add(up);
+      const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.032, 0.52, 6), fleshMat);
+      lo.position.set(sx * 0.38, 1.0, 0); g.add(lo);
+      // Clawed fingers — 4 long finger blades
+      for (let f = 0; f < 4; f++) {
+        const fing = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.3, 4), mk(0x1a0000, 0.5));
+        fing.position.set(sx * 0.38 + (f-1.5)*0.04*sx, 0.72, 0.06);
+        fing.rotation.x = -0.6;
+        fing.rotation.z = sx * (f - 1.5) * 0.08;
+        g.add(fing);
+      }
+    }
+
+    // Head — elongated, hollow, wild white hair
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.34), fleshMat);
+    head.position.y = 2.0; head.castShadow = true; g.add(head);
+    // Jaw — hanging open
+    const jaw  = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.28), fleshMat);
+    jaw.position.set(0, 1.78, 0.04); jaw.rotation.x = -0.6; g.add(jaw);
+    // Crimson hollow eye sockets
+    for (const ex of [-0.1, 0.1]) {
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 6), mk(0x0a0000));
+      socket.position.set(ex, 2.04, 0.17); socket.scale.z = 0.5; g.add(socket);
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), crimsonG);
+      glow.position.set(ex, 2.04, 0.19); g.add(glow);
+    }
+    // Mouth-slit with crimson interior
+    const mouthG = mkE(0x1a0000, 0xdc143c, 1.4);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.03, 0.04), mouthG);
+    mouth.position.set(0, 1.86, 0.17); g.add(mouth);
+
+    // Wild explosion of white hair
+    for (let h = 0; h < 18; h++) {
+      const ang = (h / 18) * Math.PI * 2;
+      const len = 0.28 + Math.random() * 0.44;
+      const lock = new THREE.Mesh(new THREE.ConeGeometry(0.028 - h*0.001, len, 4), hairMat);
+      lock.position.set(
+        Math.cos(ang) * 0.2,
+        2.3 + Math.sin(h * 0.7) * 0.1,
+        Math.sin(ang) * 0.18
+      );
+      lock.rotation.z = ang + Math.PI;
+      lock.rotation.x = Math.sin(h) * 0.4;
+      g.add(lock);
+    }
+
+    // Floating crimson energy rings
+    for (let r = 0; r < 2; r++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55 + r*0.25, 0.028, 5, 18), crimsonG);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 1.5 + r * 0.3;
+      ring.rotation.y = r * Math.PI * 0.5;
+      g.add(ring);
+    }
+
+  } else {
+    // ── "VEIL STALKER" — Cyborg humanoid with white/silver armour & red circuits ──
+    // Inspired by: sleek white-armoured cyborg enemies with exposed mechanical joints
+    const plateMat = mk(0xe8e8f0, 0.3, 0.75);  // white chrome plate
+    const mechMat  = mk(0x1a1a2a, 0.5, 0.65);  // dark joint/underlayer
+    const circuitG = mkE(0x0d001a, 0xf43f5e, 2.0); // crimson circuit glow
+
+    // Legs — articulated mechanical
+    for (const sx of [-1, 1]) {
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.52, 7), plateMat);
+      thigh.position.set(sx * 0.17, 0.44, 0); thigh.castShadow = true; g.add(thigh);
+      // Knee joint — dark ball
+      const knee  = new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 6), mechMat);
+      knee.position.set(sx * 0.17, 0.14, 0.06); g.add(knee);
+      const shin  = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.07, 0.48, 7), plateMat);
+      shin.position.set(sx * 0.17, -0.11, 0); shin.castShadow = true; g.add(shin);
+      const foot  = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.3), plateMat);
+      foot.position.set(sx * 0.17, -0.4, 0.06); foot.castShadow = true; g.add(foot);
+      // Circuit line down shin
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.4, 0.025), circuitG);
+      line.position.set(sx * 0.17, -0.11, 0.09); g.add(line);
+    }
+
+    // Torso — angular white plate
+    const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.32, 8), plateMat);
+    waist.position.y = 0.86; waist.castShadow = true; g.add(waist);
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.68, 0.52), plateMat);
+    chest.position.y = 1.38; chest.castShadow = true; g.add(chest);
+    // Chest circuit lines
+    const hLine = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.016, 0.03), circuitG);
+    hLine.position.set(0, 1.42, 0.27); g.add(hLine);
+    for (const vx of [-0.22, 0.22]) {
+      const vLine = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.5, 0.03), circuitG);
+      vLine.position.set(vx, 1.38, 0.27); g.add(vLine);
+    }
+    // Central power core
+    const pCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), circuitG);
+    pCore.position.set(0, 1.38, 0.3); g.add(pCore);
+
+    // Shoulder armour — angular pauldrons
+    for (const sx of [-1, 1]) {
+      const paul = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.32), plateMat);
+      paul.position.set(sx * 0.56, 1.66, 0); paul.castShadow = true; g.add(paul);
+      // Upper arm
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.44, 7), mechMat);
+      upper.position.set(sx * 0.56, 1.3, 0); upper.castShadow = true; g.add(upper);
+      // White forearm plate
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.4, 7), plateMat);
+      fore.position.set(sx * 0.56, 0.95, 0); fore.castShadow = true; g.add(fore);
+      // Wrist blade weapon
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.72, 0.14), circuitG);
+      blade.position.set(sx * 0.56, 0.6, 0.1); blade.rotation.x = 0.3; g.add(blade);
+    }
+
+    // Head — angular helmet, narrow visor
+    const helm = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), plateMat);
+    helm.position.y = 1.98; helm.castShadow = true; g.add(helm);
+    // Face ridge
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.08), plateMat);
+    ridge.position.set(0, 1.98, 0.22); g.add(ridge);
+    // Narrow horizontal visor slit
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.055, 0.06), circuitG);
+    visor.position.set(0, 2.0, 0.24); g.add(visor);
+    // Side sensor dots
+    for (const sx of [-1, 1]) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 5, 4), circuitG);
+      dot.position.set(sx * 0.22, 1.9, 0.22); g.add(dot);
+    }
+    // Helmet crest
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.38), plateMat);
+    crest.position.set(0, 2.24, -0.04); g.add(crest);
   }
 
   return g;
